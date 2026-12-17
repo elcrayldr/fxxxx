@@ -1,0 +1,102 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Fast: only the capture core, with the tools that detect data races and memory errors.
+  # They do not exist for Visual Studio, so this job runs on Linux. The product is Windows only.
+  core-sanitizers:
+    name: Core (${{ matrix.sanitizer }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [ thread, "address,undefined" ]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake --preset core-only
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
+          -DCRAY_SANITIZER=${{ matrix.sanitizer }}
+
+      - name: Build
+        run: cmake --build build/core --parallel
+
+      - name: Test
+        run: ctest --test-dir build/core --output-on-failure
+
+  windows:
+    name: Windows x64 VST3
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset windows
+
+      - name: Build Release
+        run: cmake --build --preset release --parallel
+
+      - name: Test Release
+        run: ctest --preset release --verbose
+
+      - name: Build Debug tests
+        run: cmake --build --preset debug --parallel --target cray_core_tests cray_plugin_tests
+
+      - name: Test Debug
+        run: ctest --preset debug -E vst3.host
+
+      - name: Create the distribution folder
+        run: |
+          cmake --install build/windows --config Release --component CrayVst3 --prefix dist
+          $binary = "dist/VST3/CRAY LDR - VOCAL FX STUDIO.vst3/Contents/x86_64-win/CRAY LDR - VOCAL FX STUDIO.vst3"
+          if (-not (Test-Path $binary)) { throw "The VST3 was not generated: $binary" }
+          Get-Item $binary | Format-List FullName, Length, LastWriteTime
+          Get-FileHash $binary -Algorithm SHA256 | Format-List
+
+      - name: Upload the VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRAY-LDR-VOCAL-FX-STUDIO-VST3-Win64
+          path: dist/VST3
+          if-no-files-found: error
+
+      - name: Upload the interface screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface-screenshots
+          path: build/windows/snapshots
+          if-no-files-found: warn
+
+      # pluginval is Tracktion's standard validator. It also opens the editor and changes the
+      # sample rate and block size while processing.
+      - name: Validate with pluginval
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $plugin = (Resolve-Path "dist/VST3/CRAY LDR - VOCAL FX STUDIO.vst3").Path
+          $process = Start-Process "pluginval/pluginval.exe" -ArgumentList "--strictness-level 8 --output-dir pluginval-logs --validate `"$plugin`"" -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "pluginval failed with code $($process.ExitCode)" }
+
+      - name: Upload the pluginval log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-logs
+          path: pluginval-logs
+          if-no-files-found: ignore

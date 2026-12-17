@@ -1,0 +1,12 @@
+Copyright (c) 2026 CRAY LDR. Todos los derechos reservados.
+
+Este código es privado. No se concede permiso para copiarlo, modificarlo ni distribuirlo sin la
+autorización escrita de su titular.
+
+Componentes de terceros
+-----------------------
+- JUCE 8.0.6 (https://juce.com), con su propia licencia: AGPLv3 o licencia comercial de JUCE.
+- Steinberg VST3 SDK, en la versión incluida en JUCE 8.0.6, con la licencia de Steinberg.
+
+Antes de vender o distribuir el plugin hay que cumplir las dos licencias. VST es una marca
+registrada de Steinberg Media Technologies GmbH.
